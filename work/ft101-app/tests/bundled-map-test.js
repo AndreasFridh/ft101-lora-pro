@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+let zoom=16;const events={},layers=new Set(),panes={};
+const map={getZoom:()=>zoom,on:(name,f)=>events[name]=f,createPane:name=>panes[name]={style:{}},getPane:name=>panes[name],hasLayer:l=>layers.has(l),removeLayer:l=>layers.delete(l)};
+const layer=()=>({children:[],addTo(parent){if(parent===map)layers.add(this);else parent.children.push(this);return this},clearLayers(){this.children=[]}});
+const c={map,window:{SWEDEN_OVERVIEW:{bounds:[54,5,70,32],features:[{properties:{kind:'town',name:'Town',minZoom:5},geometry:{coordinates:[15,62]}}]}},L:{canvas:()=>({}),layerGroup:layer,rectangle:layer,geoJSON:layer,circleMarker:layer,marker:layer,divIcon:x=>x}};
+vm.createContext(c);vm.runInContext(fs.readFileSync('work/ft101-app/assets/bundled-map.js','utf8'),c);
+assert.equal(layers.size,0,'coarse country geometry is absent at street zoom');
+c.position={lat:62,lng:15};assert(!vm.runInContext('bundledMapVisible(position)',c));
+zoom=10;events.zoomend();assert.equal(layers.size,1);assert(vm.runInContext('bundledMapVisible(position)',c));
+zoom=11;events.zoomend();assert.equal(layers.size,0);zoom=5;events.zoomend();assert.equal(layers.size,1,'overview returns after zooming out');
+c.position={lat:0,lng:0};assert(!vm.runInContext('bundledMapVisible(position)',c),'no Sweden overview claim outside its coverage');
+console.log('Bundled overview checks passed: removed at street zoom, restored at region/country zoom and honest coverage');

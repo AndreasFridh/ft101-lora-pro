@@ -1,0 +1,41 @@
+# Local signing material
+*.keystore
+*.jks
+*.key
+*.pem
+*.p12
+*.pfx
+.env*
+secrets/
+
+# Device data, logs, captures, and backups
+*.csv
+*.jsonl
+*.log
+*.tar
+*.zip
+*.bin
+*.so
+*.sqlite*
+*.db
+*.dump
+*.png
+!work/ft101-app/assets/images/*.png
+captures/
+screenshots/
+backups/
+
+# Build output and local tools
+outputs/
+*.apk
+*.idsig
+work/android-build/out/
+work/android-build/test-classes/
+work/android-build/service-test/
+work/android-build/build-tools/
+work/android-build/platform/
+work/android-build/pylibs/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
