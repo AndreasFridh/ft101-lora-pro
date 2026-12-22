@@ -1,0 +1,85 @@
+name: Verify and publish signed release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      ci_run:
+        description: Successful Test and build run ID for the draft's commit
+        required: true
+        type: string
+      publish:
+        description: Publish the verified draft (leave unchecked for validation only)
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Install pinned Android tools
+        run: python work/android-build/download.py
+      - name: Verify draft and signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CI_RUN: ${{ inputs.ci_run }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          $runId = $env:CI_RUN
+          $repo = $env:GITHUB_REPOSITORY
+          if ($tag -cnotmatch '^v\d+\.\d+\.\d+$' -or $runId -notmatch '^\d+$') {
+            throw 'Use a tag like v0.8.0 and a numeric CI run ID.'
+          }
+          $existingTag = git ls-remote --refs origin "refs/tags/$tag"
+          if ($LASTEXITCODE -or $existingTag) { throw 'The release tag already exists or could not be checked.' }
+
+          $run = gh api "repos/$repo/actions/runs/$runId" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.conclusion -ne 'success' -or $run.head_branch -ne 'main' -or
+              $run.head_repository.full_name -ne $repo -or $run.path -ne '.github/workflows/ci.yml' -or
+              $run.event -notin @('push', 'workflow_dispatch')) {
+            throw 'Select a successful Test and build run from this repository on main.'
+          }
+          $version = $tag.Substring(1)
+          $name = "FT101-LoRa-Pro-$version.apk"
+          $draft = gh release view $tag --repo $repo --json isDraft,targetCommitish,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -or -not $draft.isDraft -or $draft.targetCommitish -ne $run.head_sha -or
+              $draft.assets.Count -ne 1 -or $draft.assets[0].name -ne $name) {
+            throw 'The draft must target the CI commit SHA and contain only the expected signed APK.'
+          }
+
+          $stage = Join-Path $env:RUNNER_TEMP 'ft101-release'
+          $unsigned = Join-Path $stage "unsigned/FT101-LoRa-Pro-$version-unsigned.apk"
+          $signed = Join-Path $stage "signed/$name"
+          gh run download $runId --repo $repo --name unsigned-apk --dir (Split-Path $unsigned)
+          if ($LASTEXITCODE) { throw 'Could not retrieve the tested APK.' }
+          New-Item -ItemType Directory -Path (Split-Path $signed) -Force | Out-Null
+          gh release download $tag --repo $repo --pattern $name --output $signed
+          if ($LASTEXITCODE) { throw 'Could not retrieve the signed draft asset.' }
+          python work/android-build/verify_release.py $tag $unsigned $signed
+          if ($LASTEXITCODE) { throw 'APK validation failed; the release remains a draft.' }
+      - name: Publish verified draft
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft=false --latest

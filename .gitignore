@@ -30,6 +30,7 @@ outputs/
 *.apk
 *.idsig
 work/android-build/out/
+work/android-build/android-json.jar
 work/android-build/test-classes/
 work/android-build/service-test/
 work/android-build/build-tools/
